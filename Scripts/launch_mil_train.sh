@@ -18,6 +18,9 @@ SPLITS_DIR_BASE="./splits" # Base directory for split files
 LABEL_COL="label"           # e.g. "OncoTreeCode" for TCGA-OT, "label" otherwise
 PATIENT_ID_COL="case_id"
 SLIDE_ID_COL="slide_id"
+# Survival tasks only
+TIME_COL="survival_months"
+EVENT_COL="event"           # 1 = event observed, 0 = censored
 
 # Multi-modal metadata (classification): comma-separated CSV columns fused as extra modality
 # e.g. "OncoTreeSiteCode" or "OncoTreeSiteCode,sex" (leave empty to disable)
@@ -85,6 +88,8 @@ ARGS+=(
 # For survival tasks, add survival-specific arguments
 if [ "$TASK_TYPE" = "survival" ]; then
     ARGS+=(
+        "--time_col" "$TIME_COL"
+        "--event_col" "$EVENT_COL"
         "--bag_loss" "nll_surv"
         "--alpha_surv" "0.5"
     )

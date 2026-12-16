@@ -7,7 +7,7 @@ from sksurv.metrics import concordance_index_censored
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torchmetrics import MetricCollection
 
-from aegis.losses.surv_loss import CoxSurvLoss, NLLSurvLoss
+from aegis.losses.surv_loss import NLLSurvLoss
 from aegis.mil_models.models_factory import mil_model_factory
 from aegis.utils.optimizers import get_optim
 
@@ -78,7 +78,10 @@ class aegis(pl.LightningModule):
             if self.args.bag_loss == "nll_surv":
                 self.loss_fn = NLLSurvLoss(alpha=self.args.alpha_surv)
             elif self.args.bag_loss == "cox_surv":
-                self.loss_fn = CoxSurvLoss()
+                raise ValueError(
+                    "cox_surv needs one risk score per patient, but the models predict a "
+                    "hazard per time bin. Use --bag_loss nll_surv."
+                )
             else:
                 raise ValueError(f"Unknown survival loss: {self.args.bag_loss}")
         else:
@@ -100,12 +103,18 @@ class aegis(pl.LightningModule):
             results.update({"loss": loss, "probs": probs, "label": label})
 
         elif self.args.task_type.lower() == "survival":
-            data, label, event, c = batch
+            # event: 1 = observed, 0 = censored; the loss takes the opposite
+            data, _, time_bin, time, event = batch
             hazards, S, preds, _, _ = self.model(data)
-            loss = self.loss_fn(hazards=hazards, S=S, Y=label, c=c)
+            loss = self.loss_fn(
+                hazards=hazards,
+                survival=S,
+                event_time=time_bin,
+                censoring_status=1 - event,
+            )
             risk = -torch.sum(S, dim=1).detach()
 
-            results.update({"loss": loss, "risk": risk, "event": event, "c": c})
+            results.update({"loss": loss, "risk": risk, "time": time, "event": event})
 
         return results
 
@@ -145,8 +154,8 @@ class aegis(pl.LightningModule):
             self.validation_step_outputs.append(
                 {
                     "risk": res["risk"].detach().cpu(),
+                    "time": res["time"].detach().cpu(),
                     "event": res["event"].detach().cpu(),
-                    "c": res["c"].detach().cpu(),
                 }
             )
 
@@ -167,14 +176,16 @@ class aegis(pl.LightningModule):
                 risks = torch.cat(
                     [x["risk"] for x in self.validation_step_outputs]
                 ).numpy()
+                times = torch.cat(
+                    [x["time"] for x in self.validation_step_outputs]
+                ).numpy()
                 events = torch.cat(
                     [x["event"] for x in self.validation_step_outputs]
                 ).numpy()
-                cs = torch.cat([x["c"] for x in self.validation_step_outputs]).numpy()
 
-                event_observed = (1 - cs).astype(bool)
+                event_observed = events.astype(bool)
                 try:
-                    c_index = concordance_index_censored(event_observed, events, risks)[
+                    c_index = concordance_index_censored(event_observed, times, risks)[
                         0
                     ]
                     self.log("val_c_index", c_index, prog_bar=True)
@@ -193,8 +204,8 @@ class aegis(pl.LightningModule):
             self.test_step_outputs.append(
                 {
                     "risk": res["risk"].detach().cpu(),
+                    "time": res["time"].detach().cpu(),
                     "event": res["event"].detach().cpu(),
-                    "c": res["c"].detach().cpu(),
                 }
             )
 
@@ -207,11 +218,11 @@ class aegis(pl.LightningModule):
         elif self.args.task_type.lower() == "survival":
             if self.test_step_outputs:
                 risks = torch.cat([x["risk"] for x in self.test_step_outputs]).numpy()
+                times = torch.cat([x["time"] for x in self.test_step_outputs]).numpy()
                 events = torch.cat([x["event"] for x in self.test_step_outputs]).numpy()
-                cs = torch.cat([x["c"] for x in self.test_step_outputs]).numpy()
 
-                event_observed = (1 - cs).astype(bool)
-                c_index = concordance_index_censored(event_observed, events, risks)[0]
+                event_observed = events.astype(bool)
+                c_index = concordance_index_censored(event_observed, times, risks)[0]
                 self.log("test_c_index", c_index)
 
                 self.test_step_outputs.clear()

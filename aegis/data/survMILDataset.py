@@ -77,7 +77,12 @@ class SurvivalDataManager:
 
         np.random.seed(self.random_seed)
 
-        # Load and preprocess slide/patient data
+        # Split related attributes
+        self.train_patient_ids: Optional[List[str]] = None
+        self.val_patient_ids: Optional[List[str]] = None
+        self.test_patient_ids: Optional[List[str]] = None
+        self.split_generator = None  # For k-fold from original generate_split
+
         # Load and preprocess slide/patient data
         if csv_path is not None:
             raw_data = pd.read_csv(csv_path, low_memory=False)
@@ -124,14 +129,16 @@ class SurvivalDataManager:
 
         # Patient data is primary for survival; slide_id links features to patient
         # We'll use patient_df for labels, splits, and as base for MIL dataset items
-        self.patient_df = self.slide_data.drop_duplicates(subset=["case_id"]).copy()
+        # Numbered from 0 again, because the splits select patients by position
+        self.patient_df = self.slide_data.drop_duplicates(
+            subset=["case_id"]
+        ).reset_index(drop=True)
         self.patient_df = self._discretize_survival(
             self.patient_df
         )  # Adds 'label' (combined) and 'disc_label' (bin)
 
-        self.num_classes = len(
-            self.survival_label_map
-        )  # Number of (bin, event_status) combinations
+        # The model predicts one hazard per time bin
+        self.num_classes = len(self.survival_bins) - 1
         self._create_patient_slide_dictionary()  # self.patient_slide_dict
 
         # Omic data handling
@@ -152,12 +159,6 @@ class SurvivalDataManager:
 
         self.all_patient_ids = self.patient_df["case_id"].tolist()
         self._prepare_class_indices_for_split()  # For stratified splitting using 'label'
-
-        # Split related attributes
-        self.train_patient_ids: Optional[List[str]] = None
-        self.val_patient_ids: Optional[List[str]] = None
-        self.test_patient_ids: Optional[List[str]] = None
-        self.split_generator = None  # For k-fold from original generate_split
 
         if verbose:
             self._print_summary()
@@ -442,9 +443,7 @@ class SurvivalDataManager:
     def _prepare_class_indices_for_split(self) -> None:
         # For stratified splitting based on the combined (bin, event) label
         self.patient_class_labels_for_stratification = self.patient_df["label"].values
-        self.num_unique_stratification_labels = len(
-            np.unique(self.patient_class_labels_for_stratification)
-        )
+        self.num_unique_stratification_labels = len(self.survival_label_map)
 
         self.patient_indices_by_strat_label = [
             np.where(self.patient_class_labels_for_stratification == strat_label)[0]
@@ -460,7 +459,7 @@ class SurvivalDataManager:
         print(f"N Bins for Discretization: {self.n_bins}")
         print(f"Actual Survival Bins Edges: {self.survival_bins}")
         print(f"Survival Label Map (bin, event) -> int: {self.survival_label_map}")
-        print(f"Number of Combined Survival Classes: {self.num_classes}")
+        print(f"Number of Time Bins (model outputs): {self.num_classes}")
         print(f"Total unique patients in manager: {len(self.patient_df)}")
         print("Patient-level combined label counts:")
         print(self.patient_df["label"].value_counts(sort=False))
@@ -474,11 +473,29 @@ class SurvivalDataManager:
             )
         print("------------------------------------")
 
+    def _patients_per_group(self, num) -> List[int]:
+        """
+        How many patients to draw from each (time bin, event) group. `num` holds either
+        one count per group or, if below 1, the (censored, event) shares of each group.
+        """
+        if max(num) >= 1:
+            if len(num) != len(self.patient_indices_by_strat_label):
+                raise ValueError(
+                    f"Expected a count for each of the {len(self.patient_indices_by_strat_label)} "
+                    f"(time bin, event) groups {self.survival_label_map}, got {num}."
+                )
+            return list(num)
+        groups = sorted(self.survival_label_map.items(), key=lambda item: item[1])
+        return [
+            round(num[event] * np.sum(self.patient_df["label"] == label))
+            for (_, event), label in groups
+        ]
+
     def create_splits_from_generating_function(
         self,
         k=3,
-        val_num=(25, 25),
-        test_num=(40, 40),
+        val_num=(0.15, 0.15),
+        test_num=(0.15, 0.15),
         label_frac=1.0,
         custom_test_ids=None,
     ):
@@ -511,8 +528,8 @@ class SurvivalDataManager:
 
         settings = {
             "n_splits": k,
-            "val_num": val_num,  # These numbers might be absolute counts or % depending on generate_split
-            "test_num": test_num,
+            "val_num": self._patients_per_group(val_num),
+            "test_num": self._patients_per_group(test_num),
             "label_frac": label_frac,
             "seed": self.random_seed,
             "custom_test_ids": custom_test_ids,  # This needs careful handling if IDs are strings
@@ -912,9 +929,12 @@ class SurvivalMILDataset(Dataset):
                             )
                 all_path_features.append(wsi_bag)
             else:  # use_hdf5
+                # Either in h5_files/ or, as for classification, directly in the data directory
                 h5_file_path = os.path.join(
                     current_data_dir_path, "h5_files", f"{slide_id}.h5"
                 )
+                if not os.path.isfile(h5_file_path):
+                    h5_file_path = os.path.join(current_data_dir_path, f"{slide_id}.h5")
                 try:
                     with _worker_hdf5_cache_lock:
                         if h5_file_path not in _worker_hdf5_cache:
@@ -962,10 +982,7 @@ class SurvivalMILDataset(Dataset):
         case_id = patient_row["case_id"]
 
         # Labels and time/event info
-        # discrete_time_bin = patient_row[self.disc_label_col] # Bin index
-        combined_label = patient_row[
-            self.combined_label_col
-        ]  # (Bin, Event) mapped to int
+        time_bin = patient_row[self.disc_label_col]
         event_time = patient_row[self.time_col]
         censorship_status = patient_row[self.event_col]  # 0=censored, 1=event
 
@@ -1083,14 +1100,14 @@ class SurvivalMILDataset(Dataset):
 
         # --- Construct return tuple based on mode ---
         # This needs to be consistent for the DataLoader.
-        # (path_features, omic_features, label (combined), event_time, censorship_status)
+        # (path_features, omic_features, time_bin, event_time, censorship_status)
         # If a mode doesn't use one, it can be a placeholder (e.g., torch.empty(0)).
 
         if self.mode == "path":
             return (
                 path_features,
                 torch.empty(0),
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -1098,7 +1115,7 @@ class SurvivalMILDataset(Dataset):
             return (
                 torch.empty(0),
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -1106,7 +1123,7 @@ class SurvivalMILDataset(Dataset):
             return (
                 path_features,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -1115,7 +1132,7 @@ class SurvivalMILDataset(Dataset):
             return (
                 path_features,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -1128,7 +1145,7 @@ class SurvivalMILDataset(Dataset):
                 path_features,
                 cluster_ids_placeholder,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )

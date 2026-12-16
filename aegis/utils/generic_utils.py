@@ -80,8 +80,9 @@ def log_results(
 ) -> None:
     mean_metrics = df.mean()
     std_metrics = df.std()
+    metrics = [column for column in df.columns if column != "fold_num"]
 
-    for metric in ["test_auc", "val_auc", "test_acc", "val_acc"]:
+    for metric in metrics:
         writer.add_scalar(f"mean_{metric}", mean_metrics[metric], args.k_end)
         writer.add_scalar(f"std_{metric}", std_metrics[metric], args.k_end)
 
@@ -90,7 +91,7 @@ def log_results(
             "folds": ["mean", "std"],
             **{
                 metric: [mean_metrics[metric], std_metrics[metric]]
-                for metric in ["test_auc", "val_auc", "test_acc", "val_acc"]
+                for metric in metrics
             },
         }
     )

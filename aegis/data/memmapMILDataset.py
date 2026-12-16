@@ -94,7 +94,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
 
     This dataset loads features from a binary memmap file and returns survival tuples
     compatible with the standard MIL survival pipeline:
-    (path_features, omic_features, combined_label, event_time, censorship_status)
+    (path_features, omic_features, time_bin, event_time, censorship_status)
     """
 
     def __init__(
@@ -194,7 +194,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
         case_id = patient_row["case_id"]
 
         # Get labels and survival info
-        combined_label = int(patient_row[self.combined_label_col])
+        time_bin = int(patient_row[self.disc_label_col])
         event_time = float(patient_row[self.time_col])
         censorship_status = int(patient_row[self.event_col])
 
@@ -271,7 +271,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
             return (
                 path_features,
                 torch.empty(0),
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -279,7 +279,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
             return (
                 torch.empty(0),
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -287,7 +287,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
             return (
                 path_features,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -295,7 +295,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
             return (
                 path_features,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )
@@ -305,7 +305,7 @@ class MemmapSurvivalMILDataset(torch.utils.data.Dataset):
                 path_features,
                 cluster_ids_placeholder,
                 omic_data_tensor,
-                combined_label,
+                time_bin,
                 event_time,
                 censorship_status,
             )

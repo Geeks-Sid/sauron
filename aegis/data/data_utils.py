@@ -244,6 +244,20 @@ def infer_feature_dim_from_data(
     return None
 
 
+def pad_bags(
+    bags: List[torch.Tensor], num_instances: Optional[int] = None
+) -> torch.Tensor:
+    """
+    Stack bags of different sizes into (batch_size, num_instances, feature_dim), padded with zeros.
+    num_instances defaults to the size of the largest bag; larger bags are cut.
+    """
+    num_instances = num_instances or max(bag.shape[0] for bag in bags)
+    padded = bags[0].new_zeros(len(bags), num_instances, bags[0].shape[1])
+    for i, bag in enumerate(bags):
+        padded[i, : bag.shape[0]] = bag[:num_instances]
+    return padded
+
+
 def collate_mil_features(
     batch: List[
         Union[Tuple[torch.Tensor, int], Tuple[torch.Tensor, int, torch.Tensor]]
@@ -282,34 +296,10 @@ def collate_mil_features(
             len(batch) > 0 and len(batch[0]) >= 3 and torch.is_tensor(batch[0][2])
         )
 
-        # Handle both batch_size=1 and batch_size>1 consistently
-        # Always return 3D tensor: (batch_size, max_instances, feature_dim)
-        # Determine target number of instances for padding
-        max_instances_in_batch = max(feat.shape[0] for feat in features_list)
-        feature_dim = features_list[0].shape[1]
-
         # If n_subsamples is provided and > 0, use it as the padding target
         # Otherwise, use the max instances in the batch (backward compatible)
-        if n_subsamples is not None and n_subsamples > 0:
-            target_instances = n_subsamples
-        else:
-            target_instances = max_instances_in_batch
-
-        # Pad and stack - optimized version
-        # Pre-allocate output tensor for better memory efficiency
-        batch_size = len(features_list)
-        features = torch.zeros(
-            batch_size,
-            target_instances,
-            feature_dim,
-            dtype=features_list[0].dtype,
-            device=features_list[0].device,
-        )
-
-        for i, feat in enumerate(features_list):
-            num_instances = min(feat.shape[0], target_instances)
-            features[i, :num_instances] = feat[:num_instances]
-            # Remaining positions are already zeros from initialization
+        target_instances = n_subsamples if n_subsamples and n_subsamples > 0 else None
+        features = pad_bags(features_list, target_instances)
 
         if has_metadata:
             metadata = torch.stack([item[2] for item in batch], dim=0)
@@ -336,7 +326,7 @@ def collate_mil_survival(
             torch.Tensor, Union[torch.Tensor, Tuple[torch.Tensor, ...]], int, float, int
         ]
     ],
-    # Expected item: (path_features, omic_features, combined_label, event_time, censorship_status)
+    # Expected item: (path_features, omic_features, time_bin, event_time, event_status); status 1 = event, 0 = censored
     # omic_features can be a single Tensor or a Tuple of Tensors (for coattn)
 ) -> Tuple[
     torch.Tensor,
@@ -349,25 +339,22 @@ def collate_mil_survival(
     Collate function for Survival MIL tasks.
     Handles path features, omic features (single or tuple for coattn), and survival labels.
     Works consistently for both batch_size=1 and batch_size>1.
-    Path features are concatenated (all instances from all patients in batch).
+    Path features are padded to (batch_size, max_instances, feature_dim), as for classification.
     Omic features and labels maintain batch dimension.
     """
-    path_features_list = [
-        item[0] for item in batch if item[0].numel() > 0
-    ]  # Filter empty path features
+    path_features_list = [item[0] for item in batch]
     omic_features_list = [
         item[1] for item in batch
     ]  # Keep all, model must handle empty omics
 
-    combined_labels = torch.tensor([item[2] for item in batch], dtype=torch.long)
+    time_bins = torch.tensor([item[2] for item in batch], dtype=torch.long)
     event_times = torch.tensor([item[3] for item in batch], dtype=torch.float32)
-    censorship_statuses = torch.tensor([item[4] for item in batch], dtype=torch.int)
+    event_statuses = torch.tensor([item[4] for item in batch], dtype=torch.int)
 
-    # Collate path features (bag of instances)
-    # Concatenate all instances from all patients in the batch
-    # This works consistently for both batch_size=1 and batch_size>1
+    # Collate path features (bag of instances); the omic-only mode has none
+    has_path_features = any(bag.numel() > 0 for bag in path_features_list)
     collated_path_features = (
-        torch.cat(path_features_list, dim=0) if path_features_list else torch.empty(0)
+        pad_bags(path_features_list) if has_path_features else torch.empty(0)
     )
 
     # Collate omic features
@@ -405,9 +392,9 @@ def collate_mil_survival(
     return (
         collated_path_features,
         collated_omic_features,
-        combined_labels,
+        time_bins,
         event_times,
-        censorship_statuses,
+        event_statuses,
     )
 
 
