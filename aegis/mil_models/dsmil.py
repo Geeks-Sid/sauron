@@ -122,7 +122,7 @@ class DSMIL(BaseMILModel):
 
         self.apply(initialize_weights)
 
-    def _forward_impl(self, x: torch.Tensor):
+    def _forward_impl(self, x: torch.Tensor, metadata: Optional[torch.Tensor] = None):
         # x: (batch_size, num_instances, in_dim) - already normalized by base class
         batch_size, num_instances, _ = x.shape
 
@@ -151,7 +151,10 @@ class DSMIL(BaseMILModel):
             prediction_bag, A, B = self.b_classifier(bag_feats, bag_classes)
             # prediction_bag: (1, n_classes), A: (N, n_classes), B: (n_classes, 512)
 
-            bag_logits_list.append(prediction_bag.squeeze(0))  # (n_classes,)
+            # Mean of the bag stream and the instance stream (its highest score per class):
+            # with the bag stream alone the instance classifier gets no gradient
+            max_logits = bag_classes.max(dim=0).values  # (n_classes,)
+            bag_logits_list.append((prediction_bag.squeeze(0) + max_logits) / 2)
             attention_list.append(A)  # (N, n_classes)
 
         # Stack results
