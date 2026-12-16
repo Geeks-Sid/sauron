@@ -46,8 +46,13 @@ dependencies = [
     "geopandas",
     "shapely",
     "pyvips",
-    "opt_einsum"
+    "opt_einsum",
+    "pytorch-lightning",
+    "torch_geometric"
 ]
+
+[project.scripts]
+aegis = "aegis.cli:main"
 
 [project.urls]
 "Homepage" = "https://github.com/IUCompPath/aegis"
