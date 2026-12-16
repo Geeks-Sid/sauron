@@ -11,4 +11,5 @@ tensorboard
 opencv-python
 torch_geometric
 einops
+nystrom-attention
 pandas

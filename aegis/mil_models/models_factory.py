@@ -70,7 +70,7 @@ def mil_model_factory(args, in_dim=None):
             in_dim=in_dim,
             n_classes=args.n_classes,
             dropout_rate=args.drop_out,
-            activation=getattr(args, "activation", "gelu"),
+            activation=getattr(args, "activation", "relu"),
             is_survival=is_survival_task,
             **_meta_kw(),
         )
