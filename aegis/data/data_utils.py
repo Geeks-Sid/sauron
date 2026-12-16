@@ -277,7 +277,10 @@ def collate_mil_features(
     try:
         features_list = [item[0] for item in batch]
         labels = torch.tensor([item[1] for item in batch], dtype=torch.long)
-        has_metadata = len(batch) > 0 and len(batch[0]) >= 3
+        # A third item that is not a tensor holds the tile coordinates of an h5 file, not metadata
+        has_metadata = (
+            len(batch) > 0 and len(batch[0]) >= 3 and torch.is_tensor(batch[0][2])
+        )
 
         # Handle both batch_size=1 and batch_size>1 consistently
         # Always return 3D tensor: (batch_size, max_instances, feature_dim)
