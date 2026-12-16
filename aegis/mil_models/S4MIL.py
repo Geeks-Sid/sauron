@@ -205,6 +205,7 @@ class S4Model(BaseMILModel):  # S4MIL Wrapper
             is_survival=is_survival,
             metadata_dim=metadata_dim,
             metadata_fusion_dim=metadata_fusion_dim or embed_dim,
+            bag_dim=embed_dim,
             **kwargs,
         )
 

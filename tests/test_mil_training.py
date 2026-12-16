@@ -79,3 +79,38 @@ def test_model_classifies_and_trains_all_its_weights(model_type):
     assert torch.allclose(probabilities, logits.softmax(1))
     torch.nn.functional.cross_entropy(logits, torch.tensor([1])).backward()
     assert not [name for name, p in model.named_parameters() if p.grad is None]
+
+
+@pytest.mark.parametrize("model_type", MODELS)
+def test_model_uses_metadata(model_type):
+    """Features narrower than the bag representation, as with most encoders they differ in width."""
+    args = Namespace(
+        model_type=model_type,
+        n_classes=3,
+        drop_out=0.0,
+        task_type="classification",
+        metadata_dim=5,
+    )
+    model = mil_model_factory(args, in_dim=DIM).eval()
+    bag = torch.randn(1, 40, DIM)
+    with torch.no_grad():
+        logits = [
+            model(bag, metadata=m)[0] for m in (torch.eye(5)[:1], torch.eye(5)[1:2])
+        ]
+    assert not torch.allclose(*logits)
+
+
+@pytest.mark.parametrize("model_type", MODELS)
+def test_bags_of_a_batch_do_not_influence_each_other(model_type):
+    args = Namespace(
+        model_type=model_type, n_classes=3, drop_out=0.0, task_type="classification"
+    )
+    model = mil_model_factory(args, in_dim=DIM).eval()
+    bags = torch.randn(2, 40, DIM)
+    with torch.no_grad():
+        together, alone = (
+            model(bags)[0],
+            torch.cat([model(bag[None])[0] for bag in bags]),
+        )
+    # Not exact for trans_mil: its published attention is scaled by the batch's largest value
+    assert torch.allclose(together, alone, atol=1e-2)

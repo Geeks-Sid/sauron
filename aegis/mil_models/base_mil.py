@@ -55,6 +55,7 @@ class BaseMILModel(nn.Module):
         is_survival: bool = False,
         metadata_dim: int = 0,
         metadata_fusion_dim: Optional[int] = None,
+        bag_dim: Optional[int] = None,
         **kwargs,
     ):
         """
@@ -65,8 +66,8 @@ class BaseMILModel(nn.Module):
             n_classes: Number of output classes
             is_survival: Whether this is a survival analysis task
             metadata_dim: If > 0, build a metadata sub-network and fuse in later parts
-            metadata_fusion_dim: Output dim of metadata encoder (must match bag_rep dim for
-                _fuse_metadata; also used for _fuse_metadata_logits). Defaults to in_dim.
+            metadata_fusion_dim: Output dim of metadata encoder. Defaults to in_dim.
+            bag_dim: Width of the bag representation given to _fuse_metadata. Defaults to in_dim.
             **kwargs: Additional arguments (passed to subclasses)
         """
         super().__init__()
@@ -83,11 +84,12 @@ class BaseMILModel(nn.Module):
                 nn.Linear(self.metadata_fusion_dim, self.metadata_fusion_dim),
             )
             # Fusion net to combine bag representation and encoded metadata
-            # Projects back to in_dim to maintain compatibility with existing classifiers
+            # Projects back to bag_dim to maintain compatibility with existing classifiers
+            bag_dim = bag_dim or in_dim
             self.fusion_net = nn.Sequential(
-                nn.Linear(in_dim + self.metadata_fusion_dim, in_dim),
+                nn.Linear(bag_dim + self.metadata_fusion_dim, bag_dim),
                 nn.ReLU(inplace=True),
-                nn.LayerNorm(in_dim),
+                nn.LayerNorm(bag_dim),
             )
             self.metadata_to_logits = nn.Linear(
                 self.metadata_fusion_dim, n_classes
@@ -137,7 +139,7 @@ class BaseMILModel(nn.Module):
         Uses concatenation followed by projection to preserve information from both modalities.
 
         Args:
-            bag_rep: (batch_size, in_dim)
+            bag_rep: (batch_size, bag_dim)
             metadata: (batch_size, metadata_dim) or None
 
         Returns:

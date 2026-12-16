@@ -73,6 +73,7 @@ class DAttention(
             is_survival=is_survival,
             metadata_dim=metadata_dim,
             metadata_fusion_dim=metadata_fusion_dim or 512,
+            bag_dim=512,
             **kwargs,
         )
         self.embed_dim = 512  # L
