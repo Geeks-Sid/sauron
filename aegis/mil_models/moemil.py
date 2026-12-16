@@ -70,7 +70,7 @@ class MoEMIL(BaseMILModel):
         self.classifier = nn.Linear(self.embed_dim, self.n_classes)
         self.apply(initialize_weights)
 
-    def _forward_impl(self, x: torch.Tensor):
+    def _forward_impl(self, x: torch.Tensor, metadata: Optional[torch.Tensor] = None):
         # x: (batch_size, num_instances, in_dim) - already normalized by base class
         batch_size, num_instances, in_dim = x.shape
 

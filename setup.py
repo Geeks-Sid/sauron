@@ -10,6 +10,7 @@ setup(
         "torchvision",
         "torchaudio",
         "einops",
+        "nystrom-attention",
         "ninja",
         "packaging",
         "transformers",

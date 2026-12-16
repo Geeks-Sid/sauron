@@ -96,7 +96,7 @@ class WiKG(BaseMILModel):
 
         self.apply(initialize_weights)
 
-    def _forward_impl(self, x: torch.Tensor):
+    def _forward_impl(self, x: torch.Tensor, metadata: Optional[torch.Tensor] = None):
         # x: (batch_size, num_instances, in_dim) - already normalized by base class
         # Note: Base class handles dict inputs, but this model expects tensor
 

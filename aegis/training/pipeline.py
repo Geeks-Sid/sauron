@@ -80,8 +80,8 @@ def train_fold(
     # Callbacks
     checkpoint_dir = os.path.join(experiment_base_results_dir, "checkpoints")
 
-    monitor_metric = "val_c_index" if args.task_type == "survival" else "val_acc"
-    monitor_mode = "max" if monitor_metric in ["val_c_index", "val_acc"] else "min"
+    monitor_metric = "val_c_index" if args.task_type == "survival" else "val_score"
+    monitor_mode = "max"
 
     checkpoint_callback = ModelCheckpoint(
         dirpath=checkpoint_dir,
@@ -132,9 +132,9 @@ def train_fold(
     # Note: PL logs with 'test/' prefix automatically
     if args.task_type == "classification":
         val_auc = val_results.get("test_auc", 0.0)
-        val_acc = val_results.get("test_acc", 0.0)
+        val_acc = val_results.get("test_bal_acc", 0.0)
         test_auc = test_results.get("test_auc", 0.0)
-        test_acc = test_results.get("test_acc", 0.0)
+        test_acc = test_results.get("test_bal_acc", 0.0)
         return (
             {},
             test_auc,

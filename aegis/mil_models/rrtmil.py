@@ -1,4 +1,5 @@
 import math
+from typing import Optional
 
 import numpy as np
 import torch
@@ -1103,7 +1104,7 @@ class RRT(BaseMILModel):
 
         self.apply(initialize_weights)
 
-    def _forward_impl(self, x: torch.Tensor):
+    def _forward_impl(self, x: torch.Tensor, metadata: Optional[torch.Tensor] = None):
         # x: (batch_size, num_instances, in_dim) - already normalized by base class
         batch_size, num_instances, _ = x.shape
 
@@ -1144,10 +1145,8 @@ class RRT(BaseMILModel):
         # Prediction
         logits = self.predictor(bag_reprs)  # (batch_size, n_classes)
 
-        # RRT originally returns (hazards, S) for survival
-        # Base class will standardize this
-        hazards = torch.sigmoid(logits)
-        survival_curves = torch.cumprod(1 - hazards, dim=1)
-
-        # Return in standard format - base class will handle standardization
-        return hazards, survival_curves
+        # Base class adds the predictions to either pair
+        if self.is_survival:
+            hazards = torch.sigmoid(logits)
+            return hazards, torch.cumprod(1 - hazards, dim=1)
+        return logits, F.softmax(logits, dim=1)

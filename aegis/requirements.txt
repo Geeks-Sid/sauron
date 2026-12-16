@@ -10,6 +10,7 @@ torchaudio
 # pip install packaging
 # cd mamba && pip install .
 einops
+nystrom-attention # Used in TransMIL
 ninja # Often needed for C++ extensions
 packaging
 transformers # Used by mamba utils/hf.py and benchmarks

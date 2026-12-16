@@ -1,3 +1,5 @@
+from argparse import Namespace
+
 import pytorch_lightning as pl
 import torch
 import torchmetrics
@@ -13,6 +15,8 @@ from aegis.utils.optimizers import get_optim
 class aegis(pl.LightningModule):
     def __init__(self, args):
         super().__init__()
+        if isinstance(args, dict):  # as load_from_checkpoint passes them
+            args = Namespace(**args)
         self.args = args
         self.save_hyperparameters(args)
         self.model = mil_model_factory(args)
@@ -38,8 +42,8 @@ class aegis(pl.LightningModule):
             # LIGHTWEIGHT metrics for Training
             self.train_metrics = MetricCollection(
                 {
-                    "bal_acc": torchmetrics.BalancedAccuracy(
-                        task="multiclass", num_classes=args.n_classes
+                    "bal_acc": torchmetrics.Accuracy(
+                        task="multiclass", num_classes=args.n_classes, average="macro"
                     )
                 },
                 prefix="train_",
@@ -51,8 +55,8 @@ class aegis(pl.LightningModule):
                     "auc": torchmetrics.AUROC(
                         task="multiclass", num_classes=args.n_classes
                     ),
-                    "bal_acc": torchmetrics.BalancedAccuracy(
-                        task="multiclass", num_classes=args.n_classes
+                    "bal_acc": torchmetrics.Accuracy(
+                        task="multiclass", num_classes=args.n_classes, average="macro"
                     ),
                 },
                 prefix="val_",
@@ -63,8 +67,8 @@ class aegis(pl.LightningModule):
                     "auc": torchmetrics.AUROC(
                         task="multiclass", num_classes=args.n_classes
                     ),
-                    "bal_acc": torchmetrics.BalancedAccuracy(
-                        task="multiclass", num_classes=args.n_classes
+                    "bal_acc": torchmetrics.Accuracy(
+                        task="multiclass", num_classes=args.n_classes, average="macro"
                     ),
                 },
                 prefix="test_",
@@ -135,6 +139,7 @@ class aegis(pl.LightningModule):
 
         if self.args.task_type.lower() == "classification":
             self.val_metrics.update(res["probs"], res["label"])
+            self.validation_step_outputs.append(res["loss"].detach())
         elif self.args.task_type.lower() == "survival":
             # Store tensors, don't convert to numpy yet (Optimization 3)
             self.validation_step_outputs.append(
@@ -149,6 +154,11 @@ class aegis(pl.LightningModule):
         if self.args.task_type.lower() == "classification":
             output = self.val_metrics.compute()
             self.log_dict(output, prog_bar=True)
+            # What checkpointing and early stopping monitor: the AUC, with ties (common on
+            # small validation sets) going to the lower loss instead of the first epoch
+            loss = torch.stack(self.validation_step_outputs).mean()
+            self.log("val_score", output["val_auc"] - 1e-4 * loss)
+            self.validation_step_outputs.clear()
             self.val_metrics.reset()
 
         elif self.args.task_type.lower() == "survival":
