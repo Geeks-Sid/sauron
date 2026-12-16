@@ -1053,6 +1053,7 @@ class RRT(BaseMILModel):
             is_survival=is_survival,
             metadata_dim=metadata_dim,
             metadata_fusion_dim=metadata_fusion_dim or mlp_dim,
+            bag_dim=mlp_dim,
             **kwargs,
         )
 
@@ -1106,25 +1107,12 @@ class RRT(BaseMILModel):
 
     def _forward_impl(self, x: torch.Tensor, metadata: Optional[torch.Tensor] = None):
         # x: (batch_size, num_instances, in_dim) - already normalized by base class
-        batch_size, num_instances, _ = x.shape
+        x_emb = self.dp(self.patch_to_emb(x))  # (B, N, 512)
 
-        # Flatten for processing: (batch_size * num_instances, in_dim)
-        x_flat = x.view(-1, x.shape[-1])
-
-        # Process through model
-        x_emb = self.patch_to_emb(x_flat)  # (B*N, 512)
-        x_emb = self.dp(x_emb)
-
-        # Feature re-embedding
-        x_encoded = self.online_encoder(x_emb)  # (B*N, final_dim)
-
-        # Reshape back to batch structure: (batch_size, num_instances, final_dim)
-        x_encoded = x_encoded.view(batch_size, num_instances, -1)
-
-        # Feature aggregation - process each bag
+        # Re-embed and aggregate each bag on its own: the encoder attends across all it is given
         bag_reprs = []
-        for b in range(batch_size):
-            bag_features = x_encoded[b]  # (N, final_dim)
+        for bag in x_emb:
+            bag_features = self.online_encoder(bag)  # (N, final_dim)
             # Pool function expects (N, final_dim) -> (1, final_dim) or (final_dim,)
             if isinstance(self.pool_fn, nn.AdaptiveAvgPool1d):
                 # For AdaptiveAvgPool1d, need to transpose: (N, D) -> (D, N) -> (D, 1) -> (D,)

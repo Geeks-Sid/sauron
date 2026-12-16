@@ -1,7 +1,7 @@
 # requirements.txt
 
 # Core ML
-torch>=2.0.0,<2.1.0 # Specify a range known to work with mamba-ssm/causal-conv1d
+torch>=2.0.0 # For mamba-ssm/causal-conv1d, use a version that they support
 torchvision
 torchaudio
 
@@ -19,7 +19,7 @@ transformers # Used by mamba utils/hf.py and benchmarks
 numpy
 pandas>=2.0.0,<2.3.0
 scikit-learn
-scikit-survival==0.22.2
+scikit-survival
 lifelines # Used in original MambaMIL README
 
 # Utilities

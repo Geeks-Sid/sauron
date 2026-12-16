@@ -530,6 +530,24 @@ def get_mil_args(parser: argparse.ArgumentParser):
 
     # Survival Configuration
     parser.add_argument(
+        "--time_col",
+        type=str,
+        default=None,
+        help="Name of the column with the time to the event or to censoring. Required for survival tasks.",
+    )
+    parser.add_argument(
+        "--event_col",
+        type=str,
+        default=None,
+        help="Name of the column with the event status: 1 = event observed, 0 = censored. Required for survival tasks.",
+    )
+    parser.add_argument(
+        "--n_bins_survival",
+        type=int,
+        default=4,
+        help="Number of time intervals the model predicts a hazard for. Default is 4.",
+    )
+    parser.add_argument(
         "--bag_loss",
         type=str,
         choices=["svm", "ce", "ce_surv", "nll_surv", "cox_surv"],
