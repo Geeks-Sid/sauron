@@ -55,8 +55,9 @@ SPLIT_FILES = "--train_csv train.csv --val_csv val.csv --test_csv test.csv --k 1
     [(SPLIT_FILES, 1), (SPLIT_FILES, 4), ("--dataset_csv all.csv --k 2", 1)],
 )
 def test_training_learns_the_risk(patients, data, batch_size):
+    # mean_mil, as the risk is in the mean of the tiles: attention settles on a few noisy ones
     options = f"""{data} --k_start 0 --use_hdf5 --data_root_dir {patients} --in_dim {DIM}
-        --time_col months --event_col event --backbone none --model_type att_mil
+        --time_col months --event_col event --backbone none --model_type mean_mil
         --task toy --task_type survival --exp_code toy --results_dir results
         --batch_size {batch_size} --max_epochs {8 * batch_size} --lr 1e-3 --num_workers 1"""
     run = subprocess.run(
